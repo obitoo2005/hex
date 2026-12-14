@@ -38,7 +38,7 @@ class LiveCutTest {
         feed(cut, count, 2_000, voiced = true, guessing = true).let { count = it.first; steps = it.second }
         assertTrue(steps.isEmpty())
         feed(cut, count, 1_000, voiced = false).let { count = it.first; steps = it.second }
-        val phrase = steps.single() as LiveCut.Step.Phrase
+        val phrase = steps.filterIsInstance<LiveCut.Step.Phrase>().single()
         // From 0.3 s before the speech (1.0 s) to 0.5 s after it (3.0 s).
         assertEquals(700, ms(phrase.range.first))
         assertEquals(3_500, ms(phrase.range.last + 1))
@@ -49,9 +49,9 @@ class LiveCutTest {
     @Test fun twoPhrasesFollowEachOther() {
         val cut = LiveCut(rate)
         var count = feed(cut, 0, 1_500, voiced = true, guessing = true).first
-        val first = feed(cut, count, 800, voiced = false).also { count = it.first }.second.single() as LiveCut.Step.Phrase
+        val first = feed(cut, count, 800, voiced = false, guessing = true).also { count = it.first }.second.single() as LiveCut.Step.Phrase
         count = feed(cut, count, 1_500, voiced = true, guessing = true).first
-        val second = feed(cut, count, 800, voiced = false).also { count = it.first }.second.single() as LiveCut.Step.Phrase
+        val second = feed(cut, count, 800, voiced = false, guessing = true).also { count = it.first }.second.single() as LiveCut.Step.Phrase
         assertTrue(second.range.first > first.range.last)
         assertEquals(2, cut.phrases)
     }
@@ -98,6 +98,10 @@ class LiveCutTest {
         val guesses = steps.filterIsInstance<LiveCut.Step.Guess>()
         assertTrue(guesses.size in 2..4)
         assertTrue(guesses.all { it.range.first == 0 })
+        // A pause asks for no new guess: nothing new was said.
+        val paused = LiveCut(rate)
+        val (at, _) = feed(paused, 0, 1_400, voiced = true)
+        assertTrue(feed(paused, at, 500, voiced = false).second.isEmpty())
         // While a guess waits or runs, none is asked for.
         val busy = LiveCut(rate)
         assertTrue(feed(busy, 0, 4_000, voiced = true, guessing = true).second.isEmpty())

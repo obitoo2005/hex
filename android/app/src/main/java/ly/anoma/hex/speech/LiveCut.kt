@@ -12,7 +12,8 @@ internal const val LIVE_PAUSE_MS = 600
 internal const val LIVE_MAX_MS = 10_000
 /** A long phrase is cut at its last quiet block when that leaves at least this much in it, else where it is. */
 internal const val LIVE_MIN_CUT_MS = 3_000
-/** The phrase still being spoken is guessed at most this often, once it holds this much audio. */
+/** The phrase still being spoken is guessed at most this often, once it holds this much audio, only while the person
+ * is speaking and only when there is speech the last guess didn't hear: in a pause the phrase is about to end anyway. */
 internal const val LIVE_GUESS_EVERY_MS = 1_200
 internal const val LIVE_MIN_GUESS_MS = 800
 
@@ -67,7 +68,8 @@ internal class LiveCut(private val rate: Int = 16_000) {
         if (count - start >= samples(LIVE_MAX_MS)) {
             return cut(start, if (quietAt - start >= samples(LIVE_MIN_CUT_MS)) quietAt else count)
         }
-        if (!guessing && count - start >= samples(LIVE_MIN_GUESS_MS) && count - guessedAt >= samples(LIVE_GUESS_EVERY_MS)) {
+        if (!guessing && last > guessedAt && count - last <= samples(SPEECH_GAP_MS) &&
+            count - start >= samples(LIVE_MIN_GUESS_MS) && count - guessedAt >= samples(LIVE_GUESS_EVERY_MS)) {
             guessedAt = count
             return Step.Guess(start until count)
         }
