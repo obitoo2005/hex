@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
                 for (const std::string &c:{lang,other}) { for (const char *a:{c.c_str(),c=="no"?"nn":nullptr}) if (a&&whisper_lang_id(a)>=0) { ids.push_back(whisper_lang_id(a)); of.push_back(k); } ++k; }
                 auto q=p; q.max_tokens=1; q.temperature_inc=0.0f;
                 whisper_state *s=whisper_init_state(ctx);
-                hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),count<4*16000?0.99f:0.95f,-1);
+                hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),count<4*16000?0.99f:0.95f,nullptr,0);
                 if (whisper_full_with_state(ctx,s,q,audio.data(),count)!=0) return 6;
                 float pr[2]={-1,-1}; int64_t us=0; const int chosen=hex_whisper_state_language(s,pr,2,&us);
                 whisper_free_state(s);
@@ -167,7 +167,7 @@ int main(int argc, char **argv) {
             }
             if (seen.size()<2) ids.clear();
         }
-        auto listen=[&](whisper_state *s){ if (!ids.empty()) hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),count<4*16000?0.99f:0.95f,-1); };
+        auto listen=[&](whisper_state *s){ if (!ids.empty()) hex_whisper_state_set_languages(s,ids.data(),of.data(),(int)ids.size(),count<4*16000?0.99f:0.95f,nullptr,0); };
         whisper_state *state=app?whisper_init_state(ctx):nullptr;
         if (app) listen(state);
         if (app?whisper_full_with_state(ctx,state,p,audio.data(),count)!=0:whisper_full(ctx,p,audio.data(),count)!=0) return 6;

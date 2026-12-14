@@ -24,6 +24,8 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     private val strip = StripView(context, ime, this, compact)
     private val keys = KeyPlaneView(context, ime, this, feedback, size)
     private val menu: SpeechMenu
+    /** Fork: live translation's English, in the keys' place while a translated dictation runs ([live]). */
+    private val livePanel = LivePanel(context).apply { visibility = GONE }
     private var phase = SpeechPhase.Idle
     /** Where the key held for More characters was, so TalkBack's focus can go back to it. */
     private var heldAt: IntArray? = null
@@ -51,6 +53,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         if (compact) keys.visibility = GONE
         menu = SpeechMenu(context, ime, strip::title, ::closeMenu).apply { visibility = GONE }
         addView(menu, LayoutParams(-1, keys.menuHeight))
+        addView(livePanel, LayoutParams(-1, keys.menuHeight))
         status(SpeechPhase.Idle, context.getString(if (compact) R.string.keyboard_hint_hardware else R.string.keyboard_hint_hold))
     }
 
@@ -132,6 +135,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     fun status(phase: SpeechPhase, hint: String, note: Boolean = false) {
         cue(this.phase, phase); this.phase = phase
         val idle = phase == SpeechPhase.Idle
+        if (idle) live(null)
         strip.prepare(phase, hint)
         if (!idle) { heldAt = null; closeMenu() }
         strip.status(phase, hint, menu.visibility == VISIBLE, note)
@@ -150,6 +154,23 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
             else -> return
         }
         tap(context, ime.feedback.haptics, cue)
+    }
+    /** Fork: live translation's English so far ([hint]: the line shown before any arrived) in the keys' place, or the
+     * keys back (null). Never in the strip without keys, which has no room for it. */
+    fun live(text: String?, hint: Boolean = false) {
+        if (compact) return
+        if (text == null) {
+            if (livePanel.visibility != VISIBLE) return
+            livePanel.visibility = GONE
+            if (menu.visibility != VISIBLE) keys.visibility = VISIBLE
+            return
+        }
+        if (phase == SpeechPhase.Idle) return
+        closeMenu(); closeEmoji()
+        val params = livePanel.layoutParams
+        if (params != null && params.height != keys.menuHeight) { params.height = keys.menuHeight; livePanel.layoutParams = params }
+        keys.visibility = GONE; livePanel.visibility = VISIBLE
+        livePanel.show(text, hint)
     }
     /** Labs › Keyboard › Hex key on the left changed: the strip moves its Hex key to that end. */
     fun hexKeySideChanged() = strip.placeHexKey()

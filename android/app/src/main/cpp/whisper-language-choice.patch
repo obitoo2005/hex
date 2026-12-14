@@ -8,10 +8,10 @@
 +    // encoder output: one decoder step instead of whisper_lang_auto_detect's second encoder pass. [ids] are [n] language
 +    // ids and [of] the candidate each counts toward (0, 1, ...): a candidate's probability is its ids' sum, and it decodes
 +    // as its first id. Candidate 0 must be params.language; it is kept unless another reaches [threshold]. With
-+    // params.translate and [translate_from] >= 0, only that language is translated; another is transcribed. Fewer than
++    // params.translate and [n_translate] > 0, only the [translate_from] languages are translated; others are transcribed. Fewer than
 +    // two candidates change nothing.
 +    WHISPER_API void hex_whisper_state_set_languages(struct whisper_state * state, const int * ids, const int * of, int n,
-+                                                     float threshold, int translate_from);
++                                                     float threshold, const int * translate_from, int n_translate);
 +    // Hex: the candidate the last decode on [state] chose (-1: none, as with fewer than two), each candidate's probability
 +    // in [p] (up to [n] of them) and the step's time.
 +    WHISPER_API int  hex_whisper_state_language(struct whisper_state * state, float * p, int n, int64_t * detect_us);
@@ -29,7 +29,7 @@
 +    std::vector<int> hex_langs;
 +    std::vector<int> hex_of;
 +    float hex_threshold = 1.0f;
-+    int hex_translate_from = -1;
++    std::vector<int> hex_translate_from;
 +    std::vector<float> hex_p;
 +    int hex_chosen = -1;
 +    int64_t hex_detect_us = 0;
@@ -42,11 +42,11 @@
  }
  
 +void hex_whisper_state_set_languages(struct whisper_state * state, const int * ids, const int * of, int n,
-+                                     float threshold, int translate_from) {
++                                     float threshold, const int * translate_from, int n_translate) {
 +    state->hex_langs.assign(ids, ids + std::max(0, n));
 +    state->hex_of.assign(of, of + std::max(0, n));
 +    state->hex_threshold = threshold;
-+    state->hex_translate_from = translate_from;
++    state->hex_translate_from.assign(translate_from, translate_from + std::max(0, n_translate));
 +    state->hex_p.clear();
 +    state->hex_chosen = -1;
 +    state->hex_detect_us = 0;
@@ -100,7 +100,7 @@
 +        state->hex_p[i] = p[i] / sum;
 +    }
 +    prompt_init[1] = whisper_token_lang(ctx, state->lang_id);
-+    if (params.translate && state->hex_translate_from >= 0 && state->lang_id != state->hex_translate_from) {
++    if (params.translate && !state->hex_translate_from.empty() && std::find(state->hex_translate_from.begin(), state->hex_translate_from.end(), state->lang_id) == state->hex_translate_from.end()) {
 +        prompt_init[2] = whisper_token_transcribe(ctx);
 +    }
 +    state->hex_detect_us = ggml_time_us() - t_start_us;

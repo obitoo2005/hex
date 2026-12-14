@@ -92,9 +92,9 @@
     <string name="dictation_end_with_period">Ставить точку в конце</string>
     <string name="dictation_end_with_period_detail">Если выключено, последняя точка убирается, ? и ! остаются</string>
     <string name="settings_translate">Переводить сказанное</string>
-    <string name="settings_translate_detail">Говорите по-испански, Hex пишет по-английски</string>
-    <string name="settings_translate_heard">Испанскую речь Hex пишет по-английски, другие языки — как сказано</string>
-    <string name="settings_translate_needs_spanish">Только с испанского на английский. Чтобы включить, выберите язык диктовки Español</string>
+    <string name="settings_translate_detail">Говорите на хинди, урду или по-испански: Hex показывает английский текст во время речи и вставляет его</string>
+    <string name="settings_translate_heard">Хинди, урду и испанскую речь Hex пишет по-английски, показывая текст во время речи; другие языки — как сказано</string>
+    <string name="settings_translate_needs_spanish">Только с хинди, урду и испанского на английский. Чтобы включить, выберите язык диктовки हिन्दी, اردو или Español</string>
     <string name="settings_clean">Очищать сказанное</string>
     <string name="settings_clean_detail">Убирает «эм», повторы и исправленные слова</string>
     <string name="settings_clean_unavailable">Доступно для английского, испанского, немецкого и норвежского</string>

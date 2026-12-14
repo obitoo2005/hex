@@ -268,7 +268,7 @@ class HexKeyboard : InputMethodService() {
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
         contentResolver.registerContentObserver(UserDictionary.Words.CONTENT_URI, true, dictionaryChanged)
         capture = MicCapture(applicationContext, LocalSpeech(applicationContext), DictationPlace.Keyboard, update = ::showStatus, meter = ::showLevel,
-            insert = ::commitSpeech)
+            insert = ::commitSpeech, live = { view?.live(it) })
         // The lab off is the keyboard it always was: never touch the system's subtype list for it.
         if (feedback.voiceOnly) VoiceOnly.setEnabled(this, true)
         collapsed = opensCollapsed()
@@ -595,8 +595,11 @@ class HexKeyboard : InputMethodService() {
             return false
         }
         engine.clearForDictation()
-        capture.start(preferences.options(nextEnglish), field.current)
+        val options = preferences.options(nextEnglish)
+        capture.start(options, field.current)
         nextEnglish = null
+        // Fork: live translation shows its English in the keys' place; until the first phrase, what to do.
+        if (options.translate) view?.live(getString(R.string.keyboard_live_hint), hint = true)
         return true
     }
     internal fun toggleSpeech() = when (capture.phase) {

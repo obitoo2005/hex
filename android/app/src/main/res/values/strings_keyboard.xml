@@ -130,6 +130,8 @@
     <string name="keyboard_clipboard_clear">Clear</string>
     <string name="keyboard_menu_automatic">Automatic</string>
     <string name="keyboard_paste_english">Paste in English</string>
+    <!-- Fork: live translation, in the keys' place until the first English arrives. -->
+    <string name="keyboard_live_hint" translatable="false">Speak now. The English shows here as you speak; ✓ puts it in.</string>
     <string name="keyboard_paste_spoken">Paste as spoken</string>
     <string name="keyboard_menu_clean">Clean up what I say</string>
     <string name="keyboard_menu_clean_unavailable">Not for this language</string>

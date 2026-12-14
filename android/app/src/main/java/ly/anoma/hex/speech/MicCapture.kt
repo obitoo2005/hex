@@ -140,9 +140,19 @@ internal class MicCapture(
     private val insert: (String, String, SpeechOptions, Int) -> Unit,
     /** Speech began in a recording started with a [SpeechEnd] (Labs › Dictation › Speech recognizer for apps). */
     private val speaking: () -> Unit = {},
+    /** Fork: live translation's English so far, while a translated dictation records and transcribes ([LiveCut]).
+     * Null: this place shows none, and its dictations are transcribed whole as before. */
+    private val live: ((String) -> Unit)? = null,
 ) {
-    private class Ticket(val options: SpeechOptions, val field: Int, val end: SpeechEnd?, val audio: Context?) {
+    private class Ticket(val options: SpeechOptions, val field: Int, val end: SpeechEnd?, val audio: Context?, val live: Boolean) {
         val job = jobs.incrementAndGet()
+        // Live translation: each phrase's English, in order, and the guess at the phrase being spoken. Only the
+        // transcription thread touches them.
+        val phrases = ArrayList<String>()
+        var guess: String? = null
+        /** A guess is waiting or running ([guessJob] once it runs, so ✓ can stop it: the last phrase goes first). */
+        @Volatile var guessing = false
+        @Volatile var guessJob = 0L
         @Volatile var finish = false
         @Volatile var cancelled = false
         /** The keyboard's field went away: its notes aren't shown in the next one. */
@@ -193,7 +203,7 @@ internal class MicCapture(
      * microphone is opened with, so Android counts it for the app that asked (null: Hex's own). */
     fun start(options: SpeechOptions, field: Int = 0, end: SpeechEnd? = null, audio: Context? = null) {
         if (active != null) return
-        val ticket = Ticket(options, field, end, audio)
+        val ticket = Ticket(options, field, end, audio, live != null && options.translate && end == null)
         DictationSounds.prepare(context)?.let { ticket.sounds = true; ticket.guardMs = it; ticket.startPending = true }
         active = ticket
         publish(SpeechPhase.Opening)
@@ -220,6 +230,8 @@ internal class MicCapture(
         val ticket = active ?: return
         if (ticket.tickAt == 0L) ticket.tickAt = System.nanoTime()
         ticket.finish = true
+        // Live translation: a guess still running only delays the last phrase, whose English replaces it.
+        ticket.guessJob.takeIf { it != 0L }?.let(recognizer::abort)
         publish(SpeechPhase.Transcribing)
     }
 
@@ -231,6 +243,7 @@ internal class MicCapture(
             // Like the stop sound, only once the start sound has played.
             if (ticket.sounds && ticket.startSounded) DictationSounds.play(SoundCue.Cancel)
             ticket.cancelled = true
+            stopLive(ticket)
             active = null
             publish(current())
         } else cancel(sound = true)
@@ -250,7 +263,7 @@ internal class MicCapture(
         // A recording counts once its start sound played, like the stop sound; a transcribing one already sounded both.
         val discarded = active?.takeIf { it.startSounded } ?: queue.firstOrNull()
         if (sound && discarded?.sounds == true) DictationSounds.play(SoundCue.Cancel)
-        active?.cancelled = true
+        active?.let { it.cancelled = true; stopLive(it) }
         active = null
         queue.forEach { it.cancelled = true }
         queue.clear()
@@ -325,6 +338,103 @@ internal class MicCapture(
             if (inserted != 0L) ms(inserted) else null, spent.cpuMs, spent.timings, spent.ran, spent.threads, spent.choice)
     }
 
+    /** A discarded live dictation's decodes stop: its guess, and a phrase being translated while it still records. */
+    private fun stopLive(ticket: Ticket) {
+        if (!ticket.live) return
+        ticket.guessJob.takeIf { it != 0L }?.let(recognizer::abort)
+        if (decoding === ticket) recognizer.abort(ticket.job)
+    }
+
+    /** Live translation's English so far for [ticket], shown while it is the newest dictation. On the transcription thread. */
+    private fun showLive(ticket: Ticket) {
+        val show = live ?: return
+        val raw = liveText(ticket.phrases, ticket.guess)
+        if (raw.isEmpty()) return
+        val text = try { SpokenText.format(raw, ticket.options) } catch (_: Exception) { raw }
+        main.post {
+            val newest = active ?: queue.lastOrNull()
+            if (newest === ticket && !ticket.cancelled && !ticket.left && !ticket.done) show(text)
+        }
+    }
+
+    /** A phrase ended while [ticket] records: translated now, behind earlier work, so ✓ finds it done. */
+    private fun translatePhrase(ticket: Ticket, audio: ShortArray) = transcriber.execute {
+        decoding = ticket
+        try {
+            if (ticket.cancelled) return@execute
+            val heard = recognizer.decode(audio, audio.size, ticket.options, ticket.job)
+            if (ticket.cancelled) return@execute
+            heard.text?.trim()?.takeIf(String::isNotEmpty)?.let(ticket.phrases::add)
+            ticket.guess = null
+            showLive(ticket)
+        } catch (_: Throwable) {
+            // A phrase that failed is left out; the dictation goes on.
+        } finally {
+            decoding = null
+        }
+    }
+
+    /** The phrase being spoken so far, shown until it ends. Skipped once ✓ was tapped: the last phrase goes first. */
+    private fun liveGuess(ticket: Ticket, audio: ShortArray) {
+        ticket.guessing = true
+        transcriber.execute {
+            try {
+                if (ticket.cancelled || ticket.finish) return@execute
+                val job = jobs.incrementAndGet()
+                // Set before the check: finish() either sees it and stops the guess, or this sees the dictation finished.
+                ticket.guessJob = job
+                if (ticket.cancelled || ticket.finish) return@execute
+                val heard = recognizer.decode(audio, audio.size, ticket.options, job)
+                if (ticket.cancelled || ticket.finish) return@execute
+                ticket.guess = heard.text?.trim()
+                showLive(ticket)
+            } catch (_: Throwable) {
+            } finally {
+                ticket.guessJob = 0L
+                ticket.guessing = false
+            }
+        }
+    }
+
+    /** A live dictation stopped recording: only its last phrase ([rest], null for none) is left to translate, behind the
+     * phrases still being translated; then their English, joined and formatted, goes in. */
+    private fun finishLive(ticket: Ticket, rest: ShortArray?, note: String?) = main.post {
+        if (active === ticket) active = null
+        if (ticket.cancelled) { publish(current()); return@post }
+        queue.addLast(ticket)
+        publish(current())
+        transcriber.execute {
+            decoding = ticket
+            try {
+                if (ticket.cancelled) return@execute
+                var failed = false
+                var engineNote: String? = null
+                if (rest != null) {
+                    val heard = recognizer.decode(rest, rest.size, ticket.options, ticket.job)
+                    if (ticket.cancelled) return@execute
+                    engineNote = heard.note
+                    val text = heard.text?.trim()
+                    if (text == null) failed = true else if (text.isNotEmpty()) ticket.phrases += text
+                }
+                ticket.guess = null
+                ticket.spent = recognizer.spent(ticket.job)
+                val raw = liveText(ticket.phrases)
+                val text = if (raw.isEmpty()) "" else SpokenText.format(raw, ticket.options)
+                when {
+                    text.isNotEmpty() -> complete(ticket, dictationNote(note, engineNote), text, raw, ticket.options)
+                    failed -> complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
+                    else -> complete(ticket, "No speech heard")
+                }
+            } catch (_: UnsatisfiedLinkError) {
+                complete(ticket, "Speech model unavailable", failed = true)
+            } catch (_: Exception) {
+                complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
+            } finally {
+                decoding = null
+            }
+        }
+    }
+
     /** Recording stopped with audio to transcribe: queue it behind earlier dictations. [note] goes with its text. */
     private fun transcribe(ticket: Ticket, pcm: ShortArray, count: Int, note: String?) = main.post {
         if (active === ticket) active = null
@@ -392,6 +502,7 @@ internal class MicCapture(
         val silence = Silenced(rate)
         var silenced = false
         var spoke = false
+        val cut = if (ticket.live) LiveCut(rate) else null
         try {
             check(record.state == AudioRecord.STATE_INITIALIZED)
             if (!ticket.cancelled && !ticket.finish) {
@@ -448,6 +559,11 @@ internal class MicCapture(
                 val rms = sqrt(energy / n) / 32768.0
                 if (rms > .004) voiced += n
                 edges.block(count, n, rms > .004)
+                if (cut != null && !ticket.cancelled) when (val step = cut.block(count, n, rms > .004, ticket.guessing)) {
+                    is LiveCut.Step.Phrase -> { ticket.kept += step.range.last + 1 - step.range.first; translatePhrase(ticket, livePhrase(pcm, step.range, rate)) }
+                    is LiveCut.Step.Guess -> liveGuess(ticket, livePhrase(pcm, step.range, rate))
+                    LiveCut.Step.None -> Unit
+                }
                 count += n
                 val end = ticket.end
                 if (end != null) {
@@ -488,6 +604,12 @@ internal class MicCapture(
         // A muted capture stops at once with its own note, rather than listening on and reading as a quiet room.
         if (silenced) {
             complete(ticket, MIC_MUTED_NOTE, failed = true)
+            return
+        }
+        if (cut != null) {
+            val rest = cut.rest(count)
+            if (rest != null) ticket.kept += rest.last + 1 - rest.first
+            finishLive(ticket, rest?.let { livePhrase(pcm, it, rate) }, if (count == pcm.size) "Stopped at 1 minute" else null)
             return
         }
         if (voiced < rate / 10 || count < rate / 4) {

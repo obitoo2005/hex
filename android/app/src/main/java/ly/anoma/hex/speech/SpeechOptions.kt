@@ -37,8 +37,10 @@ internal enum class Spoken(val code: String, val label: String, val hasModel: Bo
 
 /** What Whisper is asked to transcribe ([code], Whisper's name for it) and the layout the
  * keyboard follows while it is the dictation language, when there is one. */
-internal enum class DictationLanguage(val code: String, val label: String, val layout: Spoken?) {
-    English("en", "English", Spoken.English), Spanish("es", "Español", Spoken.Spanish),
+internal enum class DictationLanguage(val code: String, val label: String, val layout: Spoken?,
+                                      /** Translate what I say turns it into English (Whisper's own translate task). */
+                                      val translatable: Boolean = false) {
+    English("en", "English", Spoken.English), Spanish("es", "Español", Spoken.Spanish, translatable = true),
     German("de", "Deutsch", Spoken.German), Norwegian("no", "Norsk", Spoken.Norwegian),
     French("fr", "Français", Spoken.French), Italian("it", "Italiano", Spoken.Italian), Dutch("nl", "Nederlands", null),
     // One entry for Brazil and Portugal: Whisper has a single "pt", and Hex has no regional rules. Its typing
@@ -48,13 +50,22 @@ internal enum class DictationLanguage(val code: String, val label: String, val l
     // keys, Hungarian its QWERTZ, Swedish its QWERTY and Turkish its Q, but none of them has a typing model yet, so
     // their letters type as tapped.
     Polish("pl", "Polski", null), Russian("ru", "Русский", Spoken.Russian), Hungarian("hu", "Magyar", Spoken.Hungarian),
-    Swedish("sv", "Svenska", Spoken.Swedish), Turkish("tr", "Türkçe", Spoken.Turkish);
+    Swedish("sv", "Svenska", Spoken.Swedish), Turkish("tr", "Türkçe", Spoken.Turkish),
+    // Fork: Hindi and Urdu, dictated on the English keys (no layout of their own yet). Spoken Hindi and Urdu are close
+    // enough that Whisper often hears one as the other; translated, both become the same English ([HINDUSTANI]).
+    Hindi("hi", "हिन्दी", null, translatable = true), Urdu("ur", "اردو", null, translatable = true);
 
     companion object {
         fun matching(code: String?): DictationLanguage? = when (code) {
             "no", "nb", "nn" -> Norwegian
             else -> entries.firstOrNull { it.code == code }
         }
+        /** Hindi and Urdu: with Translate what I say on, either one listens for both and for English. */
+        val HINDUSTANI = listOf(Hindi, Urdu)
+        /** What a translated Hindi or Urdu dictation chooses among: [spoken] first (kept unless the speech is clearly
+         * another), the other of the two, then English, which is written as spoken. */
+        fun hindustani(spoken: DictationLanguage): List<DictationLanguage> =
+            listOf(spoken) + (HINDUSTANI - spoken) + English
         /** Automatic: the keyboard's layout when one is chosen there, as iPhone dictation follows the
          * keyboard's language, else the first of the phone's languages Hex dictates, else English. */
         fun automatic(keyboard: Spoken?, system: List<String>): DictationLanguage =
@@ -141,8 +152,8 @@ internal data class SpeechOptions(val style: Style, val spoken: DictationLanguag
     /** The languages the standard model may write in, [spoken] first. */
     val languages get() = candidates.ifEmpty { listOf(spoken) }
     /** These options once the decode chose [heard] among [candidates]: the text is formatted and inserted in it, and it
-     * was translated only when it was Spanish (whisper-language-choice.patch transcribes any other). */
-    fun writtenIn(heard: DictationLanguage) = copy(spoken = heard, translate = translate && heard == DictationLanguage.Spanish)
+     * was translated only when it can be ([DictationLanguage.translatable]: whisper-language-choice.patch transcribes any other). */
+    fun writtenIn(heard: DictationLanguage) = copy(spoken = heard, translate = translate && heard.translatable)
     /** Whisper's prompt and Parakeet's vocabulary. A translated dictation gets only the custom terms, and off
      * the lab's hints are the terms exactly as they always were. */
     val recognitionHints get() = if (!learnFixes || translate) vocabulary else hints
@@ -199,11 +210,20 @@ internal class SpeechPreferences(private val context: Context) {
     val automaticCandidates: List<DictationLanguage>
         get() = if (!listenForLanguage) listOf(automaticLanguage)
             else DictationLanguage.candidates(automaticLanguage, phoneLanguages(), DictationLanguage.matching(prefs.getString("picked", null)))
-    /** What a dictation chooses among now ([SpeechOptions.candidates]): empty unless Automatic is chosen with the lab on. */
+    /** What a dictation chooses among now ([SpeechOptions.candidates]): empty unless Automatic is chosen with the lab on,
+     * or Hindi or Urdu is translated, which always listens for both and for English ([DictationLanguage.hindustani]). */
     val candidates: List<DictationLanguage>
-        get() = if (language != null || !listenForLanguage) emptyList() else automaticCandidates
-    /** Whether Translate what I say applies: Spanish is the dictation language, or one Automatic chooses among. */
-    val translatable get() = DictationLanguage.Spanish in candidates.ifEmpty { listOf(spoken) }
+        get() {
+            val spoken = spoken
+            return when {
+                translation && spoken in DictationLanguage.HINDUSTANI -> DictationLanguage.hindustani(spoken)
+                language != null || !listenForLanguage -> emptyList()
+                else -> automaticCandidates
+            }
+        }
+    /** Whether Translate what I say applies: a translatable language (Español, हिन्दी, اردو) is the dictation language,
+     * or one Automatic chooses among. */
+    val translatable get() = candidates.ifEmpty { listOf(spoken) }.any { it.translatable }
     // Clean up what I say: on by default, as on Desktop and iPhone; off where the language has no
     // rules (SpokenCleanup.supports), which Settings says rather than a switch reading On.
     var clean: Boolean

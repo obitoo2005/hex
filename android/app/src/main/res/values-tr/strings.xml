@@ -88,9 +88,9 @@
     <string name="dictation_end_with_period">Nokta ile bitir</string>
     <string name="dictation_end_with_period_detail">Kapalıyken sondaki nokta atılır, ? ve ! kalır</string>
     <string name="settings_translate">Söylediklerimi çevir</string>
-    <string name="settings_translate_detail">İspanyolca konuşun, Hex İngilizce yazsın</string>
-    <string name="settings_translate_heard">Hex\'in duyduğu İspanyolca İngilizce yazılır; diğer diller söylendiği gibi</string>
-    <string name="settings_translate_needs_spanish">Yalnızca İspanyolcadan İngilizceye. Kullanmak için dikte dilini Español yapın</string>
+    <string name="settings_translate_detail">Hintçe, Urduca veya İspanyolca konuşun: Hex İngilizcesini siz konuşurken gösterir ve yazar</string>
+    <string name="settings_translate_heard">Hex\'in duyduğu Hintçe, Urduca ve İspanyolca, konuşurken gösterilerek İngilizce yazılır; diğer diller söylendiği gibi</string>
+    <string name="settings_translate_needs_spanish">Yalnızca Hintçe, Urduca ve İspanyolcadan İngilizceye. Kullanmak için dikte dilini हिन्दी, اردو veya Español yapın</string>
     <string name="settings_clean">Söylediklerimi düzelt</string>
     <string name="settings_clean_detail">Eee\'leri, tekrarları ve düzeltilen kelimeleri atar</string>
     <string name="settings_clean_unavailable">İngilizce, İspanyolca, Almanca ve Norveççe için kullanılabilir</string>
