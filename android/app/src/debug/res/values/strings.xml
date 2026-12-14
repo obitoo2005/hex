@@ -1,0 +1,8 @@
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
+    <!-- Fork debug build: its own name, so it is told apart from Hex from Google Play. -->
+    <string name="app_name" translatable="false">Hex Live</string>
+    <string name="setup_keyboard">Hex Live keyboard</string>
+    <string name="setup_keyboard_enabled">Choose Hex Live in the list</string>
+    <string name="setup_choose_hex">Choose Hex Live keyboard</string>
+    <string name="keyboard_hint_microphone">Allow the microphone in Hex Live</string>
+</resources>

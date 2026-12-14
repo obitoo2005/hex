@@ -135,7 +135,11 @@ android {
         }
     }
     buildTypes {
-        debug { buildConfigField("boolean", "DIAGNOSTICS", "true") }
+        // Fork: the debug build installs beside Hex from Google Play (own id and name, src/debug/res).
+        debug {
+            applicationIdSuffix = ".live"
+            buildConfigField("boolean", "DIAGNOSTICS", "true")
+        }
         release {
             isDebuggable = false
             isJniDebuggable = false
